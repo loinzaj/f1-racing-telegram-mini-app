@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0b0e1a">
+<title>F1 Racing — Telegram Mini App</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div id="app">
+  <div id="game-container"></div>
+
+  <!-- HOME -->
+  <section id="home-screen" class="screen">
+    <div class="home-inner">
+      <div class="flag">🏁</div>
+      <h1>F1 RACING</h1>
+      <p class="tagline">3 laps &middot; 8 cars &middot; One winner</p>
+      <button id="btn-start" class="btn-start" type="button">START</button>
+      <div class="lb-panel">
+        <h2>LEADERBOARD</h2>
+        <div id="home-leaderboard" class="lb-list"><div class="lb-empty">Loading…</div></div>
+      </div>
+      <p class="hint">Auto-acceleration &middot; Steer left / right &middot; Hold BRAKE to slow down</p>
+    </div>
+  </section>
+
+  <!-- HUD -->
+  <section id="hud" class="screen hidden">
+    <div class="hud-top">
+      <div class="hud-box"><span class="hud-label">POS</span><span id="hud-position" class="hud-value">8/8</span></div>
+      <div class="hud-box"><span class="hud-label">LAP</span><span id="hud-lap" class="hud-value">1/3</span></div>
+      <div class="hud-box"><span class="hud-label">TIME</span><span id="hud-time" class="hud-value">00:00.000</span></div>
+      <div class="hud-box"><span class="hud-label">SPEED</span><span class="hud-value"><span id="hud-speed">0</span> <small>km/h</small></span></div>
+    </div>
+    <div class="controls">
+      <button id="btn-left" class="ctrl-btn steer" type="button" aria-label="Steer left">◀</button>
+      <button id="btn-brake" class="ctrl-btn brake" type="button" aria-label="Brake">BRAKE</button>
+      <button id="btn-right" class="ctrl-btn steer" type="button" aria-label="Steer right">▶</button>
+    </div>
+  </section>
+
+  <!-- COCKPIT (race only) -->
+  <div id="cockpit" class="hidden" aria-hidden="true">
+    <div class="dash">
+      <div class="dash-light"></div><div class="dash-light"></div><div class="dash-light"></div>
+    </div>
+    <svg id="steering-wheel" viewBox="0 0 200 200" width="170" height="170">
+      <circle cx="100" cy="100" r="88" fill="none" stroke="#222831" stroke-width="16"/>
+      <circle cx="100" cy="100" r="88" fill="none" stroke="#e10600" stroke-width="4" stroke-dasharray="20 530"/>
+      <rect x="52" y="92" width="96" height="18" rx="9" fill="#222831"/>
+      <rect x="88" y="92" width="24" height="18" fill="#e10600"/>
+      <rect x="96" y="100" width="8" height="62" fill="#222831"/>
+      <circle cx="100" cy="100" r="10" fill="#e10600"/>
+    </svg>
+  </div>
+
+  <!-- RESULT -->
+  <section id="result-screen" class="screen hidden">
+    <div class="result-inner">
+      <h1>RACE FINISHED</h1>
+      <div class="res-position" id="res-position">1st</div>
+      <div class="res-grid">
+        <div class="res-box"><span class="hud-label">TOTAL TIME</span><span id="res-time" class="hud-value">--:--.---</span></div>
+        <div class="res-box"><span class="hud-label">BEST LAP</span><span id="res-best-lap" class="hud-value">--:--.---</span></div>
+        <div class="res-box"><span class="hud-label">POINTS</span><span id="res-points" class="hud-value">+0 pts</span></div>
+      </div>
+      <h2>RACE RESULTS</h2>
+      <div id="res-list" class="lb-list"></div>
+      <h2>LEADERBOARD</h2>
+      <div id="res-leaderboard" class="lb-list"><div class="lb-empty">Loading…</div></div>
+      <button id="btn-restart" class="btn-start" type="button">RACE AGAIN</button>
+    </div>
+  </section>
+</div>
+
+<script src="js/config.js"></script>
+<script src="js/track.js"></script>
+<script src="js/cars.js"></script>
+<script src="js/telegram.js"></script>
+<script src="js/api.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/game.js"></script>
+<script>
+(function () {
+  'use strict';
+  var tg = window.F1_TELEGRAM.init();
+  window.F1_USER = tg.user;
+  window.F1_GAME.createGame();
+  window.F1_UI.bindControls();
+  // Home leaderboard (server when available, local fallback otherwise).
+  window.F1_API.getLeaderboard().then(function (r) {
+    window.F1_UI.renderLeaderboard(r.rows, 'home-leaderboard');
+  });
+  document.getElementById('btn-start').addEventListener('click', function () {
+    window.F1_GAME.startRace();
+  });
+  document.getElementById('btn-restart').addEventListener('click', function () {
+    window.F1_GAME.startRace();
+  });
+})();
+</script>
+</body>
+</html>
