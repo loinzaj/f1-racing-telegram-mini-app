@@ -19,6 +19,8 @@ html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: 
   box-shadow: 0 8px 24px rgba(225,6,0,.45); }
 .btn-start:active { transform: scale(.97); background: #b30500; }
 .hint { color: #8b93a7; font-size: 12px; margin: 18px 0 0; }
+.credits { color: #6d7486; font-size: 11px; margin: 14px 0 0; line-height: 1.5; }
+.btn-start:disabled { opacity: .55; cursor: wait; box-shadow: none; }
 .lb-panel { margin-top: 26px; background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.12);
   border-radius: 14px; padding: 14px; text-align: left; }
 .lb-panel h2, .result-inner h2 { font-size: 13px; letter-spacing: 2px; color: #c7cede; margin: 0 0 8px; }
@@ -31,18 +33,15 @@ html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: 
 .lb-points { font-weight: 700; }
 .lb-empty { color: #8b93a7; font-size: 13px; padding: 6px 2px; }
 
-/* Rotate hint (portrait) */
-#rotate-hint { position: absolute; inset: 0; z-index: 30; display: flex; align-items: center; justify-content: center;
-  background: rgba(11,14,26,.82); pointer-events: none; }
-.rotate-inner { font-size: 18px; font-weight: 700; text-align: center; padding: 20px; }
-
-/* HUD */
+/* HUD — dark glass cards like the reference (POS / LAP / TIME / SPEED) */
 #hud { pointer-events: none; z-index: 11; }
 .hud-top { display: flex; gap: 8px; padding: calc(10px + env(safe-area-inset-top)) calc(10px + env(safe-area-inset-right)) 0 calc(10px + env(safe-area-inset-left)); }
-.hud-box { flex: 1; background: rgba(0,0,0,.55); border: 1px solid rgba(255,255,255,.18); border-radius: 10px;
-  padding: 7px 6px; text-align: center; }
-.hud-label { display: block; font-size: 10px; letter-spacing: 1.5px; color: #9aa3b5; }
-.hud-value { font-size: 18px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.hud-box { flex: 1; background: rgba(8,10,16,.62); border: 1px solid rgba(255,255,255,.22); border-radius: 14px;
+  padding: 7px 6px; text-align: center; backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  box-shadow: 0 4px 16px rgba(0,0,0,.35); }
+.hud-box:first-child { border-color: rgba(80,160,255,.55); }
+.hud-label { display: block; font-size: 10px; letter-spacing: 2px; color: #7fb2ff; font-weight: 700; }
+.hud-value { font-size: 20px; font-weight: 800; font-variant-numeric: tabular-nums; }
 .hud-value small { font-size: 11px; font-weight: 600; }
 .countdown { position: absolute; top: 22%; left: 0; right: 0; text-align: center;
   font-size: 96px; font-weight: 900; font-style: italic; color: #fff;
@@ -56,13 +55,24 @@ html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: 
   background: rgba(255,255,255,.10); border: 1px solid rgba(255,255,255,.35);
   backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
 .ctrl-btn.steer { width: 76px; height: 76px; font-size: 26px; }
-.ctrl-btn.brake { width: 92px; height: 92px; font-size: 17px; letter-spacing: 1px;
-  background: rgba(225,6,0,.55); border: 1px solid rgba(255,255,255,.45); }
+.ctrl-btn.brake { width: 92px; height: 92px; font-size: 15px; letter-spacing: 1px;
+  background: rgba(10,10,14,.62); border: 1.5px solid rgba(255,255,255,.6);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; }
+.ctrl-btn.brake svg { opacity: .95; }
+/* First-race steer hints (finger + text, fade after a few seconds) */
+.steer-hint { position: absolute; bottom: calc(118px + env(safe-area-inset-bottom)); z-index: 12;
+  display: flex; flex-direction: column; align-items: center; gap: 2px; pointer-events: none;
+  text-align: center; text-shadow: 0 2px 8px rgba(0,0,0,.8); animation: hintPulse 1.6s ease-in-out infinite; }
+.steer-hint.left { left: 18%; }
+.steer-hint.right { right: 18%; }
+.steer-hint .finger { font-size: 34px; }
+.steer-hint .hint-text { font-size: 13px; font-weight: 800; line-height: 1.25; }
+@keyframes hintPulse { 0%, 100% { opacity: .95; } 50% { opacity: .55; } }
 .ctrl-btn.active { background: rgba(225,6,0,.85); transform: scale(.94); }
 .ctrl-btn.brake.active { background: #ff2a1a; }
 
 /* Cockpit dashboard read-out (DOM, over the 3D cockpit) */
-#cockpit-dash { position: absolute; left: 0; right: 0; bottom: calc(122px + env(safe-area-inset-bottom));
+#cockpit-dash { position: absolute; left: 0; right: 0; bottom: calc(88px + env(safe-area-inset-bottom));
   z-index: 9; pointer-events: none; display: flex; flex-direction: column; align-items: center; }
 .dash-readout { display: flex; gap: 10px; background: rgba(0,0,0,.55); border: 1px solid rgba(255,255,255,.18);
   border-radius: 12px; padding: 6px 14px; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
@@ -89,8 +99,11 @@ html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: 
 @media (max-height: 640px) {
   .home-inner h1 { font-size: 42px; }
   .countdown { font-size: 72px; }
-  #cockpit-dash { bottom: calc(108px + env(safe-area-inset-bottom)); }
+  #cockpit-dash { bottom: calc(78px + env(safe-area-inset-bottom)); }
 }
 @media (orientation: portrait) {
   .home-inner h1 { font-size: 40px; }
+  /* Portrait is playable too: keep the home screen unobstructed. */
+  .steer-hint.left { left: 12%; }
+  .steer-hint.right { right: 12%; }
 }
