@@ -1,4 +1,4 @@
-// F1 Racing backend: Express + SQLite (JSON fallback).
+// F1 Racing backend: Express + Postgres (Supabase) / SQLite / JSON fallback.
 // Points are NEVER taken from the client — the server computes them from
 // the validated finishing position only, after anti-cheat checks.
 'use strict';
@@ -26,25 +26,38 @@ app.use((req, res, next) => {
 
 app.get('/api/health', (req, res) => res.json({ ok: true, db: db.mode, time: new Date().toISOString() }));
 
-app.get('/api/leaderboard', (req, res) => {
-  res.json({ leaderboard: db.leaderboard(50) });
+app.get('/api/leaderboard', async (req, res) => {
+  try {
+    res.json({ leaderboard: await db.leaderboard(50) });
+  } catch (e) {
+    res.status(500).json({ error: 'leaderboard unavailable: ' + e.message });
+  }
 });
 
-app.post('/api/session/start', (req, res) => {
+app.post('/api/session/start', async (req, res) => {
   const user = validateInitData(req.body && req.body.initData, BOT_TOKEN);
   if (!user) return res.status(401).json({ error: 'invalid initData — open the app from Telegram with a valid BOT_TOKEN configured' });
-  db.upsertUser(user);
-  const sessionId = crypto.randomUUID();
-  db.createSession(sessionId, user.id, Date.now());
-  res.json({ sessionId, serverTime: Date.now() });
+  try {
+    await db.upsertUser(user);
+    const sessionId = crypto.randomUUID();
+    await db.createSession(sessionId, user.id, Date.now());
+    res.json({ sessionId, serverTime: Date.now() });
+  } catch (e) {
+    res.status(500).json({ error: 'could not create session: ' + e.message });
+  }
 });
 
-app.post('/api/session/finish', (req, res) => {
+app.post('/api/session/finish', async (req, res) => {
   const body = req.body || {};
   const user = validateInitData(body.initData, BOT_TOKEN);
   if (!user) return res.status(401).json({ error: 'invalid initData' });
   if (!body.sessionId) return res.status(400).json({ error: 'sessionId required' });
-  const session = db.getSession(body.sessionId);
+  let session;
+  try {
+    session = await db.getSession(body.sessionId);
+  } catch (e) {
+    return res.status(500).json({ error: 'session lookup failed: ' + e.message });
+  }
   if (!session) return res.status(400).json({ error: 'unknown session' });
   if (session.telegram_id !== user.id) return res.status(403).json({ error: 'session belongs to another user' });
   if (session.used) return res.status(409).json({ error: 'session already used — duplicate claim rejected' });
@@ -63,10 +76,14 @@ app.post('/api/session/finish', (req, res) => {
   if (!isFinite(bestLapMs) || bestLapMs !== Math.min.apply(null, lapTimes)) return res.status(400).json({ error: 'best lap does not match lap times' });
 
   const points = POINTS[position];
-  db.markSessionUsed(body.sessionId);
-  db.upsertUser(user);
-  const totalPoints = db.recordResult({ telegramId: user.id, sessionId: body.sessionId, position, points, totalTimeMs, bestLapMs, lapTimes });
-  res.json({ ok: true, position, points, totalPoints });
+  try {
+    await db.markSessionUsed(body.sessionId);
+    await db.upsertUser(user);
+    const totalPoints = await db.recordResult({ telegramId: user.id, sessionId: body.sessionId, position, points, totalTimeMs, bestLapMs, lapTimes });
+    res.json({ ok: true, position, points, totalPoints });
+  } catch (e) {
+    res.status(500).json({ error: 'could not record result: ' + e.message });
+  }
 });
 
 app.listen(PORT, () => console.log('[f1-backend] listening on :' + PORT + ' db=' + db.mode));
