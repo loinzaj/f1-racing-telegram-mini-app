@@ -3,6 +3,10 @@
 // be unit-tested in Node. The 3D meshes are built by buildCircuit(THREE,
 // track) at the bottom of this file; the caller passes THREE in.
 'use strict';
+import {
+  makeAsphaltTexture, makeAsphaltBumpTexture, makeGrassTexture,
+  makeSkyTexture, makeHoardingTexture, makeFenceTexture,
+} from './textures.js';
 
 // Control points (x, z) in metres — straights, a hairpin, sweeping
 // curves, left and right turns. Roughly 2.6 km per lap.
@@ -102,25 +106,9 @@ export function buildTrack() {
 // ---- 3D circuit construction (caller passes THREE) ----
 
 function asphaltTexture(THREE) {
-  const c = document.createElement('canvas');
-  c.width = 256; c.height = 256;
-  const g = c.getContext('2d');
-  g.fillStyle = '#33333a'; g.fillRect(0, 0, 256, 256);
-  // Asphalt noise.
-  for (let i = 0; i < 2600; i++) {
-    const v = 45 + Math.floor(Math.random() * 30);
-    g.fillStyle = `rgb(${v},${v},${v + 6})`;
-    g.fillRect(Math.random() * 256, Math.random() * 256, 2, 2);
-  }
-  // Edge lines (white, at v edges) and dashed centre line.
-  g.fillStyle = '#f2f2f2';
-  g.fillRect(6, 0, 5, 256); g.fillRect(245, 0, 5, 256);
-  g.fillRect(125, 20, 6, 90); g.fillRect(125, 148, 6, 90);
-  const tex = new THREE.CanvasTexture(c);
-  tex.wrapS = THREE.RepeatWrapping; tex.wrapT = THREE.RepeatWrapping;
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
-  return tex;
+  // Dark worn asphalt with tyre-mark racing lines and white edge lines.
+  // No centre line — F1 circuits have none.
+  return makeAsphaltTexture(THREE);
 }
 
 function checkerTexture(THREE) {
@@ -137,16 +125,8 @@ function checkerTexture(THREE) {
 }
 
 function skyTexture(THREE) {
-  const c = document.createElement('canvas');
-  c.width = 4; c.height = 256;
-  const g = c.getContext('2d');
-  const grad = g.createLinearGradient(0, 0, 0, 256);
-  grad.addColorStop(0, '#2b1a4e'); grad.addColorStop(0.45, '#c94b7c');
-  grad.addColorStop(0.72, '#ff8c42'); grad.addColorStop(1, '#ffb347');
-  g.fillStyle = grad; g.fillRect(0, 0, 4, 256);
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
+  // Sunset gradient + cloud bands + low sun glow (see textures.js).
+  return makeSkyTexture(THREE);
 }
 
 // Build all static circuit meshes. Returns { group, startGrid } where
@@ -159,27 +139,47 @@ export function buildCircuit(THREE, track) {
   for (let i = 0; i < track.points.length; i += step) idx.push(i);
   const N = idx.length;
 
-  // --- Ground (green) ---
+  // --- Ground (textured grass) ---
   const ground = new THREE.Mesh(
     new THREE.CircleGeometry(950, 48),
-    new THREE.MeshStandardMaterial({ color: 0x3d7a35, roughness: 1 })
+    new THREE.MeshStandardMaterial({ map: makeGrassTexture(THREE), roughness: 1 })
   );
   ground.rotation.x = -Math.PI / 2; ground.position.y = -0.05; ground.receiveShadow = true;
   group.add(ground);
 
-  // --- Sky dome (sunset gradient) + fog handled by the scene ---
+  // --- Sky dome (sunset gradient + clouds) + fog handled by the scene ---
   const sky = new THREE.Mesh(
     new THREE.SphereGeometry(880, 24, 16),
     new THREE.MeshBasicMaterial({ map: skyTexture(THREE), side: THREE.BackSide, fog: false })
   );
   group.add(sky);
-  // Low sun disc.
+  // Low sun disc + wide glow, low on the horizon like the references.
+  const sunGlow = new THREE.Mesh(
+    new THREE.CircleGeometry(120, 32),
+    new THREE.MeshBasicMaterial({ color: 0xff9a3d, transparent: true, opacity: 0.35, fog: false })
+  );
+  sunGlow.position.set(-420, 95, -620); sunGlow.lookAt(0, 40, 0);
+  group.add(sunGlow);
   const sun = new THREE.Mesh(
-    new THREE.CircleGeometry(55, 32),
-    new THREE.MeshBasicMaterial({ color: 0xffd9a0, fog: false })
+    new THREE.CircleGeometry(48, 32),
+    new THREE.MeshBasicMaterial({ color: 0xfff3d0, fog: false })
   );
   sun.position.set(-420, 95, -620); sun.lookAt(0, 40, 0);
   group.add(sun);
+  // Distant hills / mountains silhouette ring (hazy purple, like REF 3).
+  // Broad and low (h 25-50, w 160-260): the old tall narrow cones
+  // (h 45-90, w 90-150) read as flat paper pyramids on the horizon.
+  const hillMat = new THREE.MeshBasicMaterial({ color: 0x6b4a68, fog: true });
+  for (let i = 0; i < 26; i++) {
+    const a = (i / 26) * Math.PI * 2;
+    const r = 830 + ((i * 37) % 70);
+    const h = 25 + ((i * 53) % 25);
+    const w = 160 + ((i * 29) % 100);
+    const hill = new THREE.Mesh(new THREE.ConeGeometry(w / 2, h, 7), hillMat);
+    hill.position.set(Math.cos(a) * r, h / 2 - 6, Math.sin(a) * r);
+    hill.rotation.y = a;
+    group.add(hill);
+  }
 
   // --- Road ribbon ---
   const pos = [], uv = [], norm = [], indices = [];
@@ -201,9 +201,33 @@ export function buildCircuit(THREE, track) {
   roadGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   roadGeo.setIndex(indices);
   const roadTex = asphaltTexture(THREE);
-  const road = new THREE.Mesh(roadGeo, new THREE.MeshStandardMaterial({ map: roadTex, roughness: 0.95 }));
+  const road = new THREE.Mesh(roadGeo, new THREE.MeshStandardMaterial({
+    map: roadTex, bumpMap: makeAsphaltBumpTexture(THREE), bumpScale: 0.6,
+    roughness: 0.88, metalness: 0.05, envMapIntensity: 0.5,
+  }));
   road.receiveShadow = true;
   group.add(road);
+
+  // --- Green runoff ribbon under the road edges (visible beyond the
+  // asphalt, like the references) ---
+  {
+    const gpos = [], guv = [], gind = [];
+    for (let k = 0; k <= N; k++) {
+      const i = idx[k % N];
+      const p = track.getPointAt(track.cum[i]);
+      gpos.push(p.x - p.nx * 9.5, -0.02, p.z - p.nz * 9.5, p.x + p.nx * 9.5, -0.02, p.z + p.nz * 9.5);
+      guv.push(0, 0, 1, 0);
+      if (k < N) { const a = k * 2; gind.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+    }
+    const gg = new THREE.BufferGeometry();
+    gg.setAttribute('position', new THREE.Float32BufferAttribute(gpos, 3));
+    gg.setAttribute('uv', new THREE.Float32BufferAttribute(guv, 2));
+    gg.setIndex(gind);
+    gg.computeVertexNormals();
+    const runoff = new THREE.Mesh(gg, new THREE.MeshStandardMaterial({ color: 0x4d8f33, roughness: 1 }));
+    runoff.receiveShadow = true;
+    group.add(runoff);
+  }
 
   // --- Barriers: continuous low walls both sides (ribbon strips) ---
   const wallMat = new THREE.MeshStandardMaterial({ color: 0xd8d8d8, roughness: 0.8 });
@@ -225,6 +249,61 @@ export function buildCircuit(THREE, track) {
     wg.computeVertexNormals();
     const wall = new THREE.Mesh(wg, side < 0 ? wallMat : redMat);
     group.add(wall);
+  }
+  // --- Catch fencing above the walls (semi-transparent grid) ---
+  {
+    const fenceTex = makeFenceTexture(THREE);
+    const fenceMat = new THREE.MeshBasicMaterial({
+      map: fenceTex, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false,
+    });
+    for (const side of [-1, 1]) {
+      const fpos = [], find = [];
+      for (let k = 0; k <= N; k++) {
+        const i = idx[k % N];
+        const p = track.getPointAt(track.cum[i]);
+        const wx = p.x + p.nx * HALF * side * 1.12, wz = p.z + p.nz * HALF * side * 1.12;
+        fpos.push(wx, 0.9, wz, wx, 3.4, wz);
+        if (k < N) { const a = k * 2; find.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); }
+      }
+      const fg = new THREE.BufferGeometry();
+      fg.setAttribute('position', new THREE.Float32BufferAttribute(fpos, 3));
+      fg.setIndex(find);
+      fg.computeVertexNormals();
+      group.add(new THREE.Mesh(fg, fenceMat));
+    }
+  }
+  // --- Trackside hoardings: "F1 RACING" boards along the start straight ---
+  {
+    const hoardTex = makeHoardingTexture(THREE, 'F1 RACING');
+    const hoardMat = new THREE.MeshStandardMaterial({ map: hoardTex, roughness: 0.7 });
+    const hoardGeo = new THREE.BoxGeometry(16, 1.1, 0.15);
+    for (let s = 60; s < 560; s += 34) {
+      for (const side of [-1, 1]) {
+        const p = track.getPointAt(s);
+        const b = new THREE.Mesh(hoardGeo, hoardMat);
+        b.position.set(p.x + p.nx * 8.6 * side, 0.55, p.z + p.nz * 8.6 * side);
+        b.rotation.y = p.angle + Math.PI / 2;
+        group.add(b);
+      }
+    }
+  }
+  // --- Floodlight poles (as in the references) ---
+  {
+    const poleMat = new THREE.MeshStandardMaterial({ color: 0x2c2f36, roughness: 0.7, metalness: 0.5 });
+    const lampMat = new THREE.MeshStandardMaterial({ color: 0x111111, emissive: 0xfff2c8, emissiveIntensity: 1.6 });
+    const poleGeo = new THREE.CylinderGeometry(0.12, 0.18, 14, 6);
+    const headGeo = new THREE.BoxGeometry(2.4, 0.9, 0.3);
+    for (let s = 100; s < track.length; s += 320) {
+      const p = track.getPointAt(s);
+      const side = (Math.floor(s / 320) % 2 === 0) ? 1 : -1;
+      const pole = new THREE.Mesh(poleGeo, poleMat);
+      pole.position.set(p.x + p.nx * 16 * side, 7, p.z + p.nz * 16 * side);
+      group.add(pole);
+      const head = new THREE.Mesh(headGeo, lampMat);
+      head.position.set(p.x + p.nx * 16 * side, 14, p.z + p.nz * 16 * side);
+      head.rotation.y = p.angle;
+      group.add(head);
+    }
   }
 
   // --- Red/white curbs at corners (instanced boxes) ---
@@ -343,16 +422,46 @@ export function buildCircuit(THREE, track) {
   });
   group.add(trunk, canopy);
 
-  // --- Trackside buildings near the start straight ---
-  const bMat = new THREE.MeshStandardMaterial({ color: 0x3a3f4a, roughness: 0.85 });
-  const bMat2 = new THREE.MeshStandardMaterial({ color: 0x51402e, roughness: 0.85 });
-  const bSpots = [[150, 26, 14, 8, 10], [230, -28, 18, 10, 12], [310, 24, 12, 6, 9]];
-  for (const [s, off, w, h, d] of bSpots) {
-    const p = track.getPointAt(s);
-    const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), (s % 2 === 0) ? bMat : bMat2);
-    b.position.set(p.x + p.nx * off, h / 2, p.z + p.nz * off);
-    b.rotation.y = p.angle;
-    group.add(b);
+  // --- Pit / main building near the start straight + control tower ---
+  {
+    const p = track.getPointAt(210);
+    const side = 1;
+    const bx = p.x + p.nx * 34 * side, bz = p.z + p.nz * 34 * side;
+    const bMat = new THREE.MeshStandardMaterial({ color: 0xd8d5cc, roughness: 0.85 });
+    const glassMat = new THREE.MeshStandardMaterial({
+      color: 0x2a3a4a, roughness: 0.1, metalness: 0.8, envMapIntensity: 1.6,
+      emissive: 0xff9a3d, emissiveIntensity: 0.25,
+    });
+    const main = new THREE.Mesh(new THREE.BoxGeometry(46, 11, 14), bMat);
+    main.position.set(bx, 5.5, bz);
+    main.rotation.y = p.angle;
+    group.add(main);
+    const glass = new THREE.Mesh(new THREE.BoxGeometry(46.4, 2.2, 14.4), glassMat);
+    glass.position.set(bx, 8.6, bz);
+    glass.rotation.y = p.angle;
+    group.add(glass);
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(48, 0.8, 16),
+      new THREE.MeshStandardMaterial({ color: 0xe10600, roughness: 0.6 }));
+    roof.position.set(bx, 11.4, bz);
+    roof.rotation.y = p.angle;
+    group.add(roof);
+    // Control tower with glass cabin.
+    const tower = new THREE.Mesh(new THREE.BoxGeometry(6, 20, 6),
+      new THREE.MeshStandardMaterial({ color: 0x3a3f4a, roughness: 0.85 }));
+    tower.position.set(bx + 30, 10, bz - 6);
+    group.add(tower);
+    const cabin = new THREE.Mesh(new THREE.BoxGeometry(8, 3.4, 8), glassMat);
+    cabin.position.set(bx + 30, 21, bz - 6);
+    group.add(cabin);
+    // Two smaller trackside buildings.
+    const bMat2 = new THREE.MeshStandardMaterial({ color: 0x51402e, roughness: 0.85 });
+    for (const [s, off, w, h, d] of [[420, -28, 18, 10, 12], [900, 26, 12, 6, 9]]) {
+      const q = track.getPointAt(s);
+      const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), bMat2);
+      b.position.set(q.x + q.nx * off, h / 2, q.z + q.nz * off);
+      b.rotation.y = q.angle;
+      group.add(b);
+    }
   }
 
   // Starting grid: 8 slots, staggered 2-wide, behind the line.
