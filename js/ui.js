@@ -1,6 +1,8 @@
 // DOM UI: home screen, HUD, cockpit dashboard, countdown, result screen,
-// leaderboard, hold-to-steer / brake controls, rotate hint.
+// leaderboard, hold-to-steer / brake controls, first-race steer hints.
 // The 3D scene is the canvas; all text UI is DOM for crisp text on mobile.
+// (No rotate prompt anywhere: the game must launch and play in portrait
+// as well as landscape — never block or nag the user about rotating.)
 'use strict';
 
 const $ = id => (typeof document !== 'undefined' ? document.getElementById(id) : null);
@@ -13,11 +15,33 @@ export function fmtTime(ms) {
   return String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0') + '.' + String(milli).padStart(3, '0');
 }
 
+let steerHintShown = false;
+let steerHintTimer = null;
+export function showSteerHint() {
+  if (steerHintShown) return;
+  steerHintShown = true;
+  for (const id of ['steer-hint-left', 'steer-hint-right']) {
+    const el = $(id);
+    if (el) el.classList.remove('hidden');
+  }
+  steerHintTimer = setTimeout(hideSteerHint, 5000);
+}
+export function hideSteerHint() {
+  if (steerHintTimer) { clearTimeout(steerHintTimer); steerHintTimer = null; }
+  for (const id of ['steer-hint-left', 'steer-hint-right']) {
+    const el = $(id);
+    if (el) el.classList.add('hidden');
+  }
+}
+
 export function show(screen) {
   for (const id of ['home-screen', 'hud', 'result-screen']) {
     const el = $(id);
     if (el) el.classList.toggle('hidden', id !== screen);
   }
+  // First race only: show the press-and-hold steer hints, then fade them.
+  if (screen === 'hud') showSteerHint();
+  else hideSteerHint();
   // Cockpit dashboard is only visible during the race.
   const dash = $('cockpit-dash');
   if (dash) dash.classList.toggle('hidden', screen !== 'hud');
@@ -131,22 +155,13 @@ export function bindControls() {
     const hud = $('hud');
     if (hud && !hud.classList.contains('hidden')) e.preventDefault();
   }, { passive: false });
-  checkOrientation();
-  window.addEventListener('resize', checkOrientation);
-  window.addEventListener('orientationchange', () => setTimeout(checkOrientation, 200));
-}
-
-// Polite rotate-hint overlay in portrait (game is landscape-only).
-export function checkOrientation() {
-  const hint = $('rotate-hint');
-  if (!hint) return;
-  const portrait = window.innerHeight > window.innerWidth;
-  hint.classList.toggle('hidden', !portrait);
+  // Hide the steer hints as soon as the player actually steers.
+  window.addEventListener('pointerdown', hideSteerHint);
 }
 
 export const UI = {
   $, show, setHud, setDash, setCountdown, renderLeaderboard, showResult,
-  bindControls, fmtTime, checkOrientation,
+  bindControls, fmtTime, showSteerHint, hideSteerHint,
   get input() { return input; },
 };
 if (typeof window !== 'undefined') window.F1_UI = UI;
