@@ -7,8 +7,9 @@
 import * as THREE from 'three';
 import { CONFIG } from './config.js';
 import { buildTrack, buildCircuit } from './track.js';
-import { AI_DEFS, PLAYER_DEF, makePlayer, makeAI, createF1Car, pointsForPosition } from './cars.js';
-import { createCockpit, setWheelSteer } from './cockpit.js';
+import { AI_DEFS, PLAYER_DEF, makePlayer, makeAI, createF1Car, loadCarTemplate, createF1CarFromTemplate, pointsForPosition } from './cars.js';
+import { createCockpit, setWheelSteer, setWheelDisplay } from './cockpit.js';
+import { buildSunsetEnvironment } from './env.js';
 import { stepAI } from './ai.js';
 import {
   stepPlayer, collideCars, recoverDamage, livePosition, allFinished,
@@ -125,7 +126,9 @@ let webglFailed = false;
 
 function fmtKmh(speedMs) { return speedMs * 3.6; }
 
-export function createGame() {
+// Async: the real GLB car model is loaded first (1.1 MB, local file).
+// If it fails or times out, the detailed procedural car is used instead.
+export async function createGame() {
   track = buildTrack();
   const container = document.getElementById('game-container');
   try {
@@ -141,20 +144,23 @@ export function createGame() {
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.05;
+  renderer.toneMappingExposure = 1.15;
   container.appendChild(renderer.domElement);
 
   scene = new THREE.Scene();
-  scene.fog = new THREE.Fog(0xff9a5c, 120, 750);
+  scene.fog = new THREE.Fog(0xff8a4d, 150, 800);
+  // Sunset environment map — without this, clearcoat paint had nothing
+  // to reflect and read as flat plastic. Generated once, procedurally.
+  try { scene.environment = buildSunsetEnvironment(THREE, renderer); } catch (e) { /* env is a bonus, not fatal */ }
 
-  camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.1, 2000);
+  camera = new THREE.PerspectiveCamera(74, window.innerWidth / window.innerHeight, 0.1, 2000);
   camera.position.set(0, 120, 320);
 
-  // Sunset lighting: warm low directional sun + warm hemisphere.
-  const hemi = new THREE.HemisphereLight(0xffd9a0, 0x2a4d2a, 0.85);
+  // Sunset lighting: warm LOW directional sun + warm hemisphere.
+  const hemi = new THREE.HemisphereLight(0xffd9a0, 0x2a4d2a, 0.9);
   scene.add(hemi);
-  sunLight = new THREE.DirectionalLight(0xffb36b, 2.4);
-  sunLight.position.set(-180, 110, -220);
+  sunLight = new THREE.DirectionalLight(0xffb36b, 2.8);
+  sunLight.position.set(-180, 55, -220);
   sunLight.castShadow = true;
   sunLight.shadow.mapSize.set(CONFIG.SHADOW_MAP_SIZE, CONFIG.SHADOW_MAP_SIZE);
   sunLight.shadow.camera.left = -90; sunLight.shadow.camera.right = 90;
@@ -167,14 +173,23 @@ export function createGame() {
   circuit = buildCircuit(THREE, track);
   scene.add(circuit.group);
 
-  // Cars: player + 7 AI meshes.
+  // Cars: player + 7 AI meshes — real GLB model, procedural fallback.
+  let template = null;
+  try {
+    template = await Promise.race([
+      loadCarTemplate(),
+      new Promise((_, rej) => setTimeout(() => rej(new Error('car model timeout')), 8000)),
+    ]);
+  } catch (e) { template = null; }
   const allDefs = [PLAYER_DEF, ...AI_DEFS];
   const states = [];
   const playerState = makePlayer();
   states.push(playerState);
   for (const d of AI_DEFS) states.push(makeAI(d));
   for (let i = 0; i < allDefs.length; i++) {
-    const mesh = createF1Car(THREE, allDefs[i]);
+    const mesh = template
+      ? createF1CarFromTemplate(THREE, template, allDefs[i], i === 0)
+      : createF1Car(THREE, allDefs[i]);
     scene.add(mesh);
     carMeshes.set(states[i], mesh);
   }
@@ -208,14 +223,16 @@ function placeMesh(mesh, car) {
   mesh.rotation.set(0, Math.atan2(-p.tx, -p.tz), 0);
 }
 
-// Sync a car mesh to its race state; spin wheels by distance travelled.
+// Sync a car mesh to its race state; spin wheels by distance travelled
+// and yaw the front wheels with steering (GLB cars).
 function syncMesh(mesh, car, dt) {
   placeMesh(mesh, car);
   // Subtle yaw with steering for the player, slight weave for AI.
   mesh.rotation.y += -car.steer * 0.08;
   const wheels = mesh.userData.wheels || [];
-  const spin = (car.speed * dt) / 0.36;
-  for (const w of wheels) w.rotation.x += spin;
+  const spin = (car.speed * dt) / 0.36 * (mesh.userData.spinSign || 1);
+  for (const w of wheels) w.rotateX(spin);
+  for (const g of mesh.userData.steerGroups || []) g.rotation.y = -car.steer * 0.32;
 }
 
 function onFrame(now) {
@@ -238,11 +255,18 @@ function onFrame(now) {
   }
 
   if (!raceState || raceState.phase === 'home') {
-    // Attract mode: slow orbit around the circuit behind the home screen.
-    attractAngle += dt * 0.05;
-    const r = 380;
-    camera.position.set(Math.cos(attractAngle) * r, 130, Math.sin(attractAngle) * r);
-    camera.lookAt(0, 0, 0);
+    // Attract mode: low slow orbit around the starting grid at sunset,
+    // behind the home screen — cars on the grid, grandstands and the
+    // low sun in frame (REF 3 palette). The old 300 m orbit showed
+    // mostly empty grass and sky.
+    attractAngle += dt * 0.035;
+    const gridCentre = track.positionAt(-28, 0);
+    const r = 34;
+    camera.position.set(
+      gridCentre.x + Math.cos(attractAngle) * r, 9,
+      gridCentre.z + Math.sin(attractAngle) * r);
+    const look = track.positionAt(0, 0);
+    camera.lookAt(look.x, 1.5, look.z);
     camera.rotation.z = 0;
   } else if (raceState.phase === 'countdown' || raceState.phase === 'racing' || raceState.phase === 'finished') {
     const ev = raceState.phase === 'finished' ? null : stepRace(raceState, UI.input, dt, now);
@@ -268,10 +292,14 @@ function onFrame(now) {
       if (mesh) syncMesh(mesh, car, dt);
     }
     // First-person cockpit camera at driver eye level.
+    // Eye height 1.24 (not a literal driver's 1.08): the references are
+    // shot from just above the driver's head, and only from this height
+    // does the red nose tip peek over the steering wheel — at 1.08 the
+    // wheel hides the whole nose. The DOM dash follows the wheel down.
     const playerMesh = carMeshes.get(raceState.player);
     if (playerMesh) {
       playerMesh.updateMatrixWorld(true);
-      const eye = playerMesh.localToWorld(new THREE.Vector3(0, 1.08, 0.45));
+      const eye = playerMesh.localToWorld(new THREE.Vector3(0, 1.24, 0.45));
       const speed01 = clamp(raceState.player.speed / CONFIG.MAX_SPEED_MS, 0, 1);
       const t = now / 1000;
       eye.y += Math.sin(t * 31) * 0.006 * speed01 + Math.sin(t * 17) * 0.004 * speed01; // subtle high-speed vibration
@@ -280,9 +308,9 @@ function onFrame(now) {
       camera.lookAt(ahead.x, 0.9, ahead.z);
       camera.rotateZ(Math.sin(t * 23) * 0.0015 * speed01);
       setWheelSteer(cockpit, raceState.player.steer);
-      // Shadow frustum follows the player.
+      // Shadow frustum follows the player; sun stays low for long shadows.
       const pp = track.positionAt(raceState.player.s, 0);
-      sunLight.position.set(pp.x - 180, 110, pp.z - 220);
+      sunLight.position.set(pp.x - 180, 55, pp.z - 220);
       sunLight.target.position.set(pp.x, 0, pp.z);
       sunLight.target.updateMatrixWorld();
       // HUD + cockpit dashboard + engine sound.
@@ -292,6 +320,7 @@ function onFrame(now) {
         const rpm = rpmFromSpeedKmh(kmh, gear);
         UI.setHud(raceState.playerPosition, Math.min(raceState.player.lap, CONFIG.TOTAL_LAPS), CONFIG.TOTAL_LAPS, kmh, now - raceState.raceStartMs);
         UI.setDash(kmh, rpm, gear);
+        setWheelDisplay(cockpit, gear, kmh, rpm / 13500);
         sound.setEngine(rpm / 13500, speed01);
         sound.setBrakeSqueal(UI.input.brake && raceState.player.speed > 12);
         sound.setScrub(!!raceState.player.scrubbing);
@@ -306,7 +335,7 @@ function onFrame(now) {
 
 export function startRace() {
   if (webglFailed) return;
-  if (!renderer) createGame();
+  if (!renderer) return; // scene is built at boot (async); never race it
   sound.ensure();
   sound.stopMusic();
   raceState = createRaceState(track);
