@@ -6,8 +6,14 @@
 <meta name="theme-color" content="#0b0e1a">
 <title>F1 Racing — Telegram Mini App</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
 <link rel="stylesheet" href="css/style.css">
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"
+  }
+}
+</script>
 </head>
 <body>
 <div id="app">
@@ -24,9 +30,15 @@
         <h2>LEADERBOARD</h2>
         <div id="home-leaderboard" class="lb-list"><div class="lb-empty">Loading…</div></div>
       </div>
-      <p class="hint">Auto-acceleration &middot; Steer left / right &middot; Hold BRAKE to slow down</p>
+      <p class="hint">Auto-acceleration &middot; Hold ◀ ▶ to steer &middot; Hold BRAKE to slow down</p>
+      <p class="hint">Best played in landscape</p>
     </div>
   </section>
+
+  <!-- Rotate hint (portrait only) -->
+  <div id="rotate-hint" class="hidden">
+    <div class="rotate-inner">⟳ Rotate your device to landscape for the best race</div>
+  </div>
 
   <!-- HUD -->
   <section id="hud" class="screen hidden">
@@ -36,26 +48,24 @@
       <div class="hud-box"><span class="hud-label">TIME</span><span id="hud-time" class="hud-value">00:00.000</span></div>
       <div class="hud-box"><span class="hud-label">SPEED</span><span class="hud-value"><span id="hud-speed">0</span> <small>km/h</small></span></div>
     </div>
+    <div id="countdown" class="countdown hidden"></div>
     <div class="controls">
-      <button id="btn-left" class="ctrl-btn steer" type="button" aria-label="Steer left">◀</button>
+      <div class="steer-group">
+        <button id="btn-left" class="ctrl-btn steer" type="button" aria-label="Steer left">◀</button>
+        <button id="btn-right" class="ctrl-btn steer" type="button" aria-label="Steer right">▶</button>
+      </div>
       <button id="btn-brake" class="ctrl-btn brake" type="button" aria-label="Brake">BRAKE</button>
-      <button id="btn-right" class="ctrl-btn steer" type="button" aria-label="Steer right">▶</button>
     </div>
   </section>
 
-  <!-- COCKPIT (race only) -->
-  <div id="cockpit" class="hidden" aria-hidden="true">
-    <div class="dash">
-      <div class="dash-light"></div><div class="dash-light"></div><div class="dash-light"></div>
+  <!-- COCKPIT DASHBOARD (race only, DOM read-out over the 3D cockpit) -->
+  <div id="cockpit-dash" class="hidden" aria-hidden="true">
+    <div class="dash-readout">
+      <div class="dash-cell"><span class="dash-label">GEAR</span><span id="dash-gear" class="dash-gear">1</span></div>
+      <div class="dash-cell"><span class="dash-label">SPEED</span><span class="dash-speed"><span id="dash-speed">0</span><small> km/h</small></span></div>
+      <div class="dash-cell"><span class="dash-label">RPM</span><span id="dash-rpm" class="dash-rpm">9000</span></div>
     </div>
-    <svg id="steering-wheel" viewBox="0 0 200 200" width="170" height="170">
-      <circle cx="100" cy="100" r="88" fill="none" stroke="#222831" stroke-width="16"/>
-      <circle cx="100" cy="100" r="88" fill="none" stroke="#e10600" stroke-width="4" stroke-dasharray="20 530"/>
-      <rect x="52" y="92" width="96" height="18" rx="9" fill="#222831"/>
-      <rect x="88" y="92" width="24" height="18" fill="#e10600"/>
-      <rect x="96" y="100" width="8" height="62" fill="#222831"/>
-      <circle cx="100" cy="100" r="10" fill="#e10600"/>
-    </svg>
+    <div class="dash-lights"><span></span><span></span><span></span><span></span><span></span></div>
   </div>
 
   <!-- RESULT -->
@@ -72,36 +82,37 @@
       <div id="res-list" class="lb-list"></div>
       <h2>LEADERBOARD</h2>
       <div id="res-leaderboard" class="lb-list"><div class="lb-empty">Loading…</div></div>
-      <button id="btn-restart" class="btn-start" type="button">RACE AGAIN</button>
+      <button id="btn-restart" class="btn-start" type="button">PLAY AGAIN</button>
     </div>
   </section>
 </div>
 
-<script src="js/config.js"></script>
-<script src="js/track.js"></script>
-<script src="js/cars.js"></script>
-<script src="js/telegram.js"></script>
-<script src="js/api.js"></script>
-<script src="js/ui.js"></script>
-<script src="js/game.js"></script>
-<script>
-(function () {
-  'use strict';
-  var tg = window.F1_TELEGRAM.init();
-  window.F1_USER = tg.user;
-  window.F1_GAME.createGame();
-  window.F1_UI.bindControls();
-  // Home leaderboard (server when available, local fallback otherwise).
-  window.F1_API.getLeaderboard().then(function (r) {
-    window.F1_UI.renderLeaderboard(r.rows, 'home-leaderboard');
-  });
-  document.getElementById('btn-start').addEventListener('click', function () {
-    window.F1_GAME.startRace();
-  });
-  document.getElementById('btn-restart').addEventListener('click', function () {
-    window.F1_GAME.startRace();
-  });
-})();
+<script type="module">
+import { GAME } from './js/game.js';
+import { UI } from './js/ui.js';
+import { TELEGRAM } from './js/telegram.js';
+import { API } from './js/api.js';
+import { sound } from './js/sound.js';
+
+const tg = TELEGRAM.init();
+window.F1_USER = tg.user;
+GAME.createGame();
+UI.bindControls();
+// Home leaderboard (server when available, local fallback otherwise).
+API.getLeaderboard().then(function (r) {
+  UI.renderLeaderboard(r.rows, 'home-leaderboard');
+});
+// Light ambient music on the home screen (starts on first interaction).
+const startMusicOnce = () => { sound.ensure(); sound.startMusic(); };
+document.getElementById('btn-start').addEventListener('pointerdown', startMusicOnce, { once: true });
+document.getElementById('btn-start').addEventListener('click', function () {
+  sound.ensure();
+  GAME.startRace();
+});
+document.getElementById('btn-restart').addEventListener('click', function () {
+  sound.ensure();
+  GAME.startRace();
+});
 </script>
 </body>
 </html>
